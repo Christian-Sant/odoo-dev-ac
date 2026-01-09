@@ -1,0 +1,67 @@
+version: '3.9' # Versión de la sintaxis de Docker Compose
+
+services:
+    # servicio de Odoo
+    odoo:
+        container_name: odoo-dev # Nombre del contenedor
+        image: ${ODOO_IMAGE}:${ODOO_TAG} # Imagen de Docker para Odoo
+
+        environment:
+            - HOST=${DB_HOST} # Variable de entorno para el host de la base de datos
+            - USER=${DB_USER} # Variable de entorno para el usuario de la base de datos
+            - PASSWORD=${DB_PASSWORD} # Variable de entorno para la contraseña de la base de datos
+        volumes:
+            - ${PLUGINS_DIR}:/mnt/extra-addons # Volumen para los plugins de Odoo
+            - ${ODOO_CONFIG}:/etc/odoo # Volumen para la configuración de Odoo
+            - odoo-dev-data:/var/lib/odoo # Volumen para los datos de Odoo
+        depends_on:
+            - postgres # Dependencia del servicio de PostgreSQL
+    #servicio de base de datos PostgreSQL
+    postgres:
+        container_name: ${DB_HOST} # Nombre del contenedor
+        image: ${DB_IMAGE}:${DB_TAG} # Imagen de Docker para PostgreSQL
+        command: postgres -c 'max_connections=1500' # Comando para configurar PostgreSQL
+        environment:
+            - POSTGRES_DB=${DB_NAME} # Variable de entorno para el nombre de la base de datos
+            - POSTGRES_PASSWORD=${DB_PASSWORD} # Variable de entorno para la contraseña de PostgreSQL
+            - POSTGRES_USER=${DB_USER} # Variable de entorno para el usuario de PostgreSQL
+            - PGDATA=/var/lib/postgresql/data/pgdata # Variable de entorno para la ruta de los datos de PostgreSQL
+        volumes:
+            - odoo-db-dev-data:/var/lib/postgresql/data/pgdata # Volumen para los datos de PostgreSQL
+    # servicio de proxy inverso Nginx
+    nginx:
+        container_name: nginx # Nombre del contenedor
+        image: nginx:latest # Imagen de Docker para Nginx
+        restart: unless-stopped # Política de reinicio
+        ports:
+            - 80:80 # Mapeo del puerto 80
+            - 443:443 # Mapeo del puerto 443
+        volumes:
+            - ./docker/nginx:/etc/nginx/conf.d # Volumen para la configuración de Nginx
+            - ./docker/ssl:/etc/nginx/ssl # Volumen para los certificados SSL
+    # servicio de pgAdmin para administrar PostgreSQL
+    pgadmin:
+        container_name: pgadmin_container # Nombre del contenedor
+        image: dpage/pgadmin4 # Imagen de Docker para pgAdmin
+        environment:
+            PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-pgadmin4@pgadmin.org} # Variable de entorno para el email por defecto de pgAdmin
+            PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:-admin} # Variable de entorno para la contraseña por defecto de pgAdmin
+            PGADMIN_CONFIG_SERVER_MODE: 'False' # Configuración para el modo servidor de pgAdmin
+            PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: 'False' # Configuración para la contraseña maestra de pgAdmin
+        volumes:
+            - pgadmin-data:/var/lib/pgadmin # Volumen para los datos de pgAdmin
+            - ./docker/pgadmin/servers.json:/pgadmin4/servers.json # Volumen para la configuración de servidores de pgAdmin
+        ports:
+            - "${PGADMIN_PORT:-5050}:80" # Mapeo del puerto de pgAdmin
+        logging:
+            driver: "none" # Configuración del driver de logging
+        entrypoint:
+            - "/bin/sh" # Comando de entrada
+            - "-c"
+            - "/bin/echo 'postgres:5432:*:${DB_USER}:${DB_PASSWORD}' > /tmp/pgpassfile && chmod 600 /tmp/pgpassfile && /entrypoint.sh" # Comando para configurar pgpassfile y ejecutar el entrypoint
+        restart: unless-stopped # Política de reinicio
+# Definición de volúmenes
+volumes:
+    odoo-dev-data: # Volumen para Odoo
+    odoo-db-dev-data: # Volumen para la base de datos de Odoo
+    pgadmin-data: # Volumen para pgAdmin
